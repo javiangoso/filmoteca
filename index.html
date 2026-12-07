@@ -75,6 +75,17 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .btn.sec{background:var(--bg);color:var(--ink);border:1px solid var(--line)}
 .btn.danger{background:transparent;color:var(--rt);border:1px solid var(--rt)}
 .btn:disabled{opacity:.6}
+.pick{display:grid;grid-template-columns:1fr 1fr;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:4px;gap:4px}
+.pick button{border:0;background:transparent;color:var(--muted);font:600 14px var(--body);padding:8px;border-radius:999px;cursor:pointer}
+.pick button[aria-selected="true"]{background:var(--ink);color:var(--bg)}
+.banner{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--accent-soft);border-radius:var(--r);padding:10px 12px;font-size:13px}
+.banner button{border:0;background:var(--accent);color:var(--accent-ink);font:600 13px var(--body);border-radius:8px;padding:7px 11px;cursor:pointer;flex:0 0 auto}
+.sugc{position:relative;cursor:pointer}
+.sugc .why{font-size:12px;color:var(--muted)}
+.sugc .why b{color:var(--ink);font-weight:600}
+.dismiss{position:absolute;top:6px;right:6px;border:0;background:var(--bg);color:var(--muted);width:28px;height:28px;border-radius:999px;font-size:13px;cursor:pointer}
+.sugc .t{padding-right:30px}
+.who{font-size:11px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:1px 5px;white-space:nowrap}
 .status{font-size:13px;color:var(--muted);text-align:center;margin-top:14px}
 .scrim{position:fixed;inset:0;background:rgba(10,14,20,.55);z-index:20;display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:var(--surface);width:100%;max-width:640px;max-height:94%;overflow:auto;-webkit-overflow-scrolling:touch;border-radius:18px 18px 0 0;padding:18px max(16px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 22px) max(16px,env(safe-area-inset-left,0px));display:grid;gap:16px;align-content:start}
@@ -128,10 +139,12 @@ textarea{min-height:70px;resize:vertical}
     <div class="sub" role="tablist" aria-label="Lista">
       <button id="tab-vista" role="tab" aria-selected="true" data-status="vista">Vistas<span class="n" id="n-vista">0</span></button>
       <button id="tab-pend" role="tab" aria-selected="false" data-status="pendiente">Quiero ver<span class="n" id="n-pend">0</span></button>
+      <button id="tab-sug" role="tab" aria-selected="false" data-status="sug">Sugerencias</button>
     </div>
     <div class="tools">
       <input id="q" type="search" placeholder="Buscar en mi lista, actor…" aria-label="Buscar en mi lista">
       <select id="plat" aria-label="Plataforma"><option value="">Todas las plataformas</option></select>
+      <select id="whoF" aria-label="Con quién"><option value="">Con quién: todas</option><option value="solo">Solo yo</option><option value="juntos">Con Blanca</option><option value="none">Sin marcar</option></select>
       <select id="sort" aria-label="Ordenar">
         <option value="added">Recientes</option>
         <option value="mine">Mi nota</option>
@@ -151,15 +164,15 @@ textarea{min-height:70px;resize:vertical}
 const LS_DATA="filmoteca-v1", LS_KEYS="filmoteca-keys", LS_UI="filmoteca-ui";
 const REGION="ES", LANG="es-ES";
 const IMG="https://image.tmdb.org/t/p/";
-const S={kind:"movie",status:"vista",items:[],keys:{tmdb:"",omdb:""}};
+const S={kind:"movie",status:"vista",items:[],hidden:[],sugMode:"yo",keys:{tmdb:"",omdb:""}};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const load=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch(e){return d}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){toast("No se pudo guardar en este dispositivo.")}};
-function saveItems(){store(LS_DATA,{v:1,items:S.items})}
-function saveUi(){store(LS_UI,{kind:S.kind,status:S.status})}
+function saveItems(){store(LS_DATA,{v:1,items:S.items,hidden:S.hidden})}
+function saveUi(){store(LS_UI,{kind:S.kind,status:S.status,sugMode:S.sugMode})}
 function toast(m){const t=document.createElement("div");t.className="toast";t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),2600)}
-S.items=(load(LS_DATA,{items:[]}).items)||[];
+{const D=load(LS_DATA,{items:[]});S.items=D.items||[];S.hidden=D.hidden||[]}
 S.keys=Object.assign(S.keys,load(LS_KEYS,{}));
 Object.assign(S,load(LS_UI,{}));
 const keyOf=(type,id)=>type+":"+id;
@@ -237,18 +250,27 @@ function badges(it){
     it.rt?`<span class="badge b-rt">RT ${esc(it.rt)}%</span>`:"",
     !it.imdb&&it.tmdbVote?`<span class="badge b-tmdb">TMDB ${esc(it.tmdbVote)}</span>`:""].join("");
 }
+const WHO={solo:"Solo yo",juntos:"Con Blanca"};
+function bannerHTML(){
+  const n=S.items.filter(i=>i.status==="vista"&&!i.who).length;
+  return n?`<div class="banner"><span>${n} ${n===1?"título visto":"títulos vistos"} sin marcar si ${n===1?"lo":"los"} viste solo o con Blanca.</span><button data-review>Revisar</button></div>`:"";
+}
 function render(){
-  for(const b of document.querySelectorAll(".seg button"))b.setAttribute("aria-selected",b.dataset.kind===S.kind);
+  for(const b of document.querySelectorAll("header .seg button"))b.setAttribute("aria-selected",b.dataset.kind===S.kind);
   for(const b of document.querySelectorAll(".sub button"))b.setAttribute("aria-selected",b.dataset.status===S.status);
   const ofKind=S.items.filter(i=>i.type===S.kind);
   $("#n-vista").textContent=ofKind.filter(i=>i.status==="vista").length;
   $("#n-pend").textContent=ofKind.filter(i=>i.status==="pendiente").length;
+  $(".tools").hidden=S.status==="sug";
+  $("#whoF").hidden=S.status!=="vista";
+  if(S.status==="sug"){renderSug();return}
   // filtro de plataformas
   const platSel=$("#plat"),cur=platSel.value;
   const names=[...new Set(S.items.flatMap(i=>((i.providers||{}).sub||[]).map(p=>p.name)))].sort((a,b)=>a.localeCompare(b,"es"));
   platSel.innerHTML=`<option value="">Todas las plataformas</option>`+names.map(n=>`<option${n===cur?" selected":""}>${esc(n)}</option>`).join("");
-  const q=norm($("#q").value),plat=platSel.value,sort=$("#sort").value;
+  const q=norm($("#q").value),plat=platSel.value,sort=$("#sort").value,whoF=S.status==="vista"?$("#whoF").value:"";
   let rows=ofKind.filter(i=>i.status===S.status)
+    .filter(i=>!whoF||(whoF==="none"?!i.who:i.who===whoF))
     .filter(i=>!plat||((i.providers||{}).sub||[]).some(p=>p.name===plat))
     .filter(i=>!q||norm([i.title,i.original,(i.genres||[]).join(" "),i.comment,i.director,(i.cast||[]).map(c=>c.name).join(" ")].join(" ")).includes(q));
   const n=v=>{const x=parseFloat(v);return isFinite(x)?x:-1};
@@ -256,15 +278,15 @@ function render(){
   const L=$("#list");
   if(!rows.length){
     const w=S.kind==="movie"?"películas":"series";
-    L.innerHTML=q||plat?`<div class="empty">Nada coincide con ese filtro.</div>`
+    L.innerHTML=q||plat||whoF?`<div class="empty">Nada coincide con ese filtro.</div>`
       :`<div class="empty"><strong>${S.status==="vista"?`Aún no hay ${w} vistas`:`Tu lista de ${w} por ver está vacía`}</strong><span>Pulsa «+ Añadir» y escribe el título. La carátula, el reparto, las notas y dónde verla se rellenan solos.</span></div>`;
     return;
   }
-  L.innerHTML=rows.map(it=>`<button class="card" data-key="${esc(keyOf(it.type,it.tmdbId))}">
+  L.innerHTML=(S.status==="vista"?bannerHTML():"")+rows.map(it=>`<button class="card" data-key="${esc(keyOf(it.type,it.tmdbId))}">
     ${posterHTML(it.poster,it.title,"w185",it.status==="vista"?it.mine:null)}
     <div class="body"><h3 class="t">${esc(it.title)}</h3>
       <div class="meta">${[it.year,(it.genres||[])[0],it.type==="tv"&&it.seasons?it.seasons+(it.seasons===1?" temporada":" temporadas"):null].filter(Boolean).map(esc).join(" · ")}</div>
-      <div class="row">${badges(it)}</div>
+      <div class="row">${badges(it)}${it.status==="vista"&&it.who?`<span class="who">${WHO[it.who]}</span>`:""}</div>
       ${provHTML((it.providers||{}).sub)||`<span class="hint">No incluida en ninguna plataforma de suscripción en España</span>`}
       ${it.comment?`<div class="note">${esc(it.comment)}</div>`:""}
     </div></button>`).join("");
@@ -358,6 +380,7 @@ function drawMine(box,d,it){
   }
   const watched=it.status==="vista";
   box.innerHTML=`<div class="sec">
+    ${watched?`<span class="lbl">¿Con quién la viste?</span><div class="pick" id="m-who"><button aria-selected="${it.who==="solo"}" data-w="solo">Solo yo</button><button aria-selected="${it.who==="juntos"}" data-w="juntos">Con Blanca</button></div>`:""}
     ${watched?`<span class="lbl">Mi nota</span><div class="scale" id="m-scale">${[1,2,3,4,5,6,7,8,9,10].map(n=>`<button aria-pressed="${it.mine===n}" data-n="${n}">${n}</button>`).join("")}</div>`:`<span class="lbl">En tu lista de Quiero ver</span>`}
     <label class="lbl" for="m-comment">Comentario</label>
     <textarea id="m-comment" placeholder="Qué te pareció, quién te la recomendó…">${esc(it.comment||"")}</textarea>
@@ -365,6 +388,8 @@ function drawMine(box,d,it){
       <button class="btn danger" id="m-del">Quitar de mi lista</button></div></div>`;
   box.querySelector("#m-scale")?.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const n=+b.dataset.n;it.mine=it.mine===n?null:n;saveItems();render();
     box.querySelectorAll("#m-scale button").forEach(x=>x.setAttribute("aria-pressed",+x.dataset.n===it.mine))});
+  box.querySelector("#m-who")?.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;it.who=b.dataset.w;saveItems();render();
+    box.querySelectorAll("#m-who button").forEach(x=>x.setAttribute("aria-selected",x.dataset.w===it.who))});
   const c=box.querySelector("#m-comment");let ct;c.oninput=()=>{clearTimeout(ct);ct=setTimeout(()=>{it.comment=c.value.trim();saveItems();render()},400)};
   box.querySelector("#m-move").onclick=()=>{it.status=watched?"pendiente":"vista";if(it.status==="vista")it.watched=Date.now();saveItems();render();drawMine(box,d,it);toast(it.status==="vista"?"Movida a Vistas: ponle nota":"Movida a Quiero ver")};
   let armed=false;box.querySelector("#m-del").onclick=e=>{if(!armed){armed=true;e.target.textContent="Pulsa otra vez para quitarla";return}
@@ -373,7 +398,7 @@ function drawMine(box,d,it){
 function addItem(d,status){
   if(findItem(d.type,d.tmdbId))return;
   const it=Object.assign({},d,{status,mine:null,comment:"",added:Date.now(),watched:status==="vista"?Date.now():null});
-  S.items.push(it);S.kind=d.type;S.status=status;saveItems();saveUi();render();
+  S.items.push(it);if(S.status!=="sug"){S.kind=d.type;S.status=status}saveItems();saveUi();render();
 }
 
 /* --- ficha de actor --- */
@@ -414,6 +439,7 @@ function openSettings(){
     <div class="sec"><span class="lbl">Copia de seguridad</span>
       <span class="hint">Tu lista se guarda en este dispositivo. Exporta una copia para pasarla a otro móvil u ordenador, o por seguridad.</span>
       <div class="actions"><button class="btn sec" id="b-exp">Exportar lista</button><label class="btn sec" for="b-imp">Importar lista</label><input id="b-imp" type="file" accept="application/json,.json" hidden></div></div>
+    <div class="sec"><span class="lbl">Con quién</span><span class="hint">Marca si viste cada título solo o con Blanca: así las sugerencias distinguen lo tuyo de lo de los dos.</span><div class="actions"><button class="btn sec" id="b-rev">Revisar títulos sin marcar</button></div></div>
     <div class="sec"><span class="lbl">Plataformas</span><div class="actions"><button class="btn sec" id="b-ref">Actualizar dónde ver todo</button></div></div>
     <span class="hint">Datos de películas, series y plataformas de TMDB (themoviedb.org) y JustWatch. Este producto usa la API de TMDB pero no está respaldado ni certificado por TMDB.</span>`);
   el.querySelector("#k-save").onclick=async()=>{
@@ -422,15 +448,17 @@ function openSettings(){
     catch(e){toast(e.message==="clave"?"La clave de TMDB no funciona. Cópiala de nuevo.":"No se pudo comprobar la clave. Revisa la conexión.")}
   };
   el.querySelector("#b-exp").onclick=()=>{
-    const blob=new Blob([JSON.stringify({v:1,exported:new Date().toISOString(),items:S.items},null,1)],{type:"application/json"});
+    const blob=new Blob([JSON.stringify({v:1,exported:new Date().toISOString(),items:S.items,hidden:S.hidden},null,1)],{type:"application/json"});
     const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="filmoteca-"+new Date().toISOString().slice(0,10)+".json";document.body.append(a);a.click();a.remove();
   };
   el.querySelector("#b-imp").onchange=async e=>{
     try{const d=JSON.parse(await e.target.files[0].text());const inc=d.items||[];let n=0;
       for(const it of inc){if(it&&it.type&&it.tmdbId&&!findItem(it.type,it.tmdbId)){S.items.push(it);n++}}
+      for(const h of d.hidden||[])if(!S.hidden.includes(h))S.hidden.push(h);
       saveItems();render();toast(n+" títulos importados");
     }catch(err){toast("Ese archivo no es una copia válida de la Filmoteca.")}
   };
+  el.querySelector("#b-rev").onclick=openReview;
   el.querySelector("#b-ref").onclick=()=>{refreshAll(true);closeSheet()};
 }
 
@@ -448,12 +476,121 @@ async function refreshAll(force){
   if(force)toast("Plataformas actualizadas");
 }
 
+/* --- revisar con quién se vio cada título --- */
+function openReview(){
+  const queue=S.items.filter(i=>i.status==="vista"&&!i.who)
+    .sort((a,b)=>(b.mine??-1)-(a.mine??-1)||(b.added||0)-(a.added||0));
+  let idx=0;
+  const el=sheet("");
+  const draw=()=>{
+    if(idx>=queue.length){
+      el.innerHTML=`${head("¡Listo!")}<p class="ov">${queue.length?"Has revisado todos los títulos. Las sugerencias ya distinguen lo tuyo de lo de los dos.":"No hay títulos vistos sin marcar."}</p><div class="actions"><button class="btn" data-close>Cerrar</button></div>`;
+      el.querySelectorAll("[data-close]").forEach(b=>b.onclick=closeSheet);SUG.cache={};render();return;
+    }
+    const it=queue[idx];
+    el.innerHTML=`${head("¿Con quién la viste?")}
+      <span class="hint">${idx+1} de ${queue.length} · primero las que tienen nota</span>
+      <div class="hero">${posterHTML(it.poster,it.title,"w342",it.mine)}
+        <div class="info"><h2 style="font-size:20px">${esc(it.title)}</h2>
+          <div class="meta">${[it.type==="tv"?"Serie":"Película",it.year,(it.genres||[])[0]].filter(Boolean).map(esc).join(" · ")}</div></div></div>
+      <div class="actions"><button class="btn" data-w="solo">Solo yo</button><button class="btn" data-w="juntos">Con Blanca</button></div>
+      <div class="actions"><button class="btn sec" data-w="back"${idx?"":" disabled"}>← Atrás</button><button class="btn sec" data-w="skip">Saltar</button></div>`;
+    el.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>{closeSheet();SUG.cache={};render()});
+    el.querySelectorAll("[data-w]").forEach(b=>b.onclick=()=>{
+      const w=b.dataset.w;
+      if(w==="back"){idx=Math.max(0,idx-1)}else{if(w!=="skip"){it.who=w;saveItems()}idx++}
+      draw();
+    });
+  };
+  draw();
+}
+
+/* --- sugerencias --- */
+const SUG={cache:{},busy:false};
+function seedWeight(i,mode){
+  if(i.mine==null)return 0;
+  const base=i.mine>=7?(i.mine-6):i.mine<=4?-(5-i.mine)*0.8:0;
+  if(!base)return 0;
+  const f=mode==="yo"?(i.who==="juntos"?0.45:i.who==="solo"?1:0.75)
+                     :(i.who==="juntos"?1:i.who==="solo"?0.25:0.6);
+  return base*f;
+}
+async function computeSug(kind,mode){
+  const rated=S.items.filter(i=>i.type===kind&&i.status==="vista")
+    .map(i=>({i,w:seedWeight(i,mode)})).filter(x=>x.w);
+  const pos=rated.filter(x=>x.w>0).sort((a,b)=>b.w-a.w||(b.i.watched||b.i.added||0)-(a.i.watched||a.i.added||0)).slice(0,15);
+  const neg=rated.filter(x=>x.w<0).sort((a,b)=>a.w-b.w).slice(0,5);
+  if(!pos.length)return {list:[],seeds:0};
+  const seeds=[...pos,...neg];
+  const recs=await Promise.all(seeds.map(x=>tmdb(`/${kind}/${x.i.tmdbId}/recommendations`).then(d=>d.results||[]).catch(()=>[])));
+  const inList=new Set(S.items.filter(i=>i.type===kind).map(i=>i.tmdbId));
+  const hidden=new Set(S.hidden);
+  const C=new Map();
+  seeds.forEach((x,si)=>recs[si].forEach((r,idx)=>{
+    if(inList.has(r.id)||hidden.has(kind+":"+r.id))return;
+    const c=C.get(r.id)||{r,score:0,from:[]};
+    const add=x.w*(1-idx/30);
+    c.score+=add;
+    if(add>0)c.from.push({t:x.i.title,n:x.i.mine,a:add});
+    C.set(r.id,c);
+  }));
+  const minVotes=kind==="movie"?150:60;
+  const list=[...C.values()].map(c=>{
+    const va=c.r.vote_average||0,vc=c.r.vote_count||0;
+    let q=Math.min(1.4,Math.max(0.3,(va-5)/2.5));
+    if(vc<minVotes)q*=0.5;
+    c.final=c.score*q*(1+0.15*(c.from.length-1));
+    c.from.sort((a,b)=>b.a-a.a);
+    return c;
+  }).filter(c=>c.final>0&&c.from.length).sort((a,b)=>b.final-a.final).slice(0,30);
+  return {list,seeds:pos.length};
+}
+function sugSig(){return S.items.map(i=>i.type+i.tmdbId+i.status+(i.mine??"")+(i.who||"")).join("|")}
+async function renderSug(){
+  const L=$("#list"),kind=S.kind,mode=S.sugMode,w=kind==="movie"?"películas":"series";
+  const top=`<div class="pick" id="sug-mode"><button aria-selected="${mode==="yo"}" data-m="yo">Para mí</button><button aria-selected="${mode==="dos"}" data-m="dos">Para Blanca y yo</button></div>`;
+  if(!S.keys.tmdb){L.innerHTML=top;return}
+  const key=kind+mode,sig=sugSig(),cached=SUG.cache[key];
+  if(!cached||cached.sig!==sig){
+    L.innerHTML=top+bannerHTML()+`<div class="empty">Buscando ${w} para ${mode==="yo"?"ti":"los dos"}…</div>`;
+    if(SUG.busy)return;SUG.busy=true;
+    try{const r=await computeSug(kind,mode);SUG.cache[key]=Object.assign(r,{sig})}
+    catch(e){SUG.busy=false;L.innerHTML=top+`<div class="empty">No se pudieron calcular las sugerencias. Revisa la conexión.</div>`;return}
+    SUG.busy=false;
+    if(S.status!=="sug"||S.kind!==kind||S.sugMode!==mode){render();return}
+  }
+  const res=SUG.cache[key];
+  const fewTogether=mode==="dos"&&S.items.filter(i=>i.type===kind&&i.who==="juntos"&&i.mine>=7).length<3;
+  let html=top+bannerHTML();
+  if(fewTogether)html+=`<div class="hint" style="text-align:center">Aún hay pocas ${w} con nota marcadas «Con Blanca»: cuantas más marques, mejor afinan estas sugerencias.</div>`;
+  if(!res.list.length){
+    html+=`<div class="empty"><strong>Todavía no hay sugerencias</strong><span>Pon nota a las ${w} que has visto (las de 7 o más son las que más cuentan) y aquí aparecerán títulos parecidos.</span></div>`;
+  }else{
+    html+=res.list.map(c=>{const r=c.r,title=kind==="tv"?r.name:r.title,yr=((kind==="tv"?r.first_air_date:r.release_date)||"").slice(0,4);
+      const why=c.from.slice(0,2).map(f=>`<b>${esc(f.t)}</b>${f.n!=null?" ("+f.n+")":""}`).join(" y ");
+      return `<div class="card sugc" data-open="${kind}:${r.id}" role="button" tabindex="0">${posterHTML(r.poster_path,title,"w185")}
+        <div class="body"><h3 class="t">${esc(title)}</h3>
+          <div class="meta">${[yr,kind==="tv"?"Serie":"Película"].filter(Boolean).join(" · ")}</div>
+          <div class="row">${r.vote_average?`<span class="badge b-tmdb">TMDB ${r.vote_average.toFixed(1)}</span>`:""}</div>
+          <div class="why">Porque te gustó ${why}</div></div>
+        <button class="dismiss" data-hide="${kind}:${r.id}" aria-label="No me interesa">✕</button></div>`}).join("");
+    html+=`<p class="hint" style="text-align:center">Toca una para ver la ficha y añadirla a Quiero ver. La ✕ la oculta para siempre.</p>`;
+  }
+  L.innerHTML=html;
+}
+
 /* ===================== eventos ===================== */
 document.querySelector(".seg").onclick=e=>{const b=e.target.closest("button");if(b){S.kind=b.dataset.kind;saveUi();render()}};
 document.querySelector(".sub").onclick=e=>{const b=e.target.closest("button");if(b){S.status=b.dataset.status;saveUi();render()}};
-$("#q").oninput=render;$("#plat").onchange=render;$("#sort").onchange=render;
+$("#q").oninput=render;$("#plat").onchange=render;$("#sort").onchange=render;$("#whoF").onchange=render;
 $("#add").onclick=openSearch;$("#settings").onclick=openSettings;
-$("#list").onclick=e=>{const c=e.target.closest(".card");if(c){const [t,id]=c.dataset.key.split(":");openDetail(t,+id)}};
+$("#list").onclick=e=>{
+  if(e.target.closest("[data-review]")){openReview();return}
+  const m=e.target.closest("#sug-mode button");if(m){S.sugMode=m.dataset.m;saveUi();render();return}
+  const h=e.target.closest("[data-hide]");if(h){S.hidden.push(h.dataset.hide);saveItems();h.closest(".sugc").remove();
+    for(const k in SUG.cache)SUG.cache[k].list=SUG.cache[k].list.filter(c=>S.kind+":"+c.r.id!==h.dataset.hide);toast("Oculta: no volverá a salir");return}
+  const s=e.target.closest(".sugc");if(s){const [t,id]=s.dataset.open.split(":");openDetail(t,+id);return}
+  const c=e.target.closest(".card");if(c){const [t,id]=c.dataset.key.split(":");openDetail(t,+id)}};
 
 function boot(){
   render();
